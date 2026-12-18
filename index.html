@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Re:ZERO — Return by Death : fan-jeu d'action 3D jouable dans le navigateur." />
+  <title>Re:ZERO — Return by Death | Jeu 3D</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div id="app"></div>
+
+  <!-- Chargement -->
+  <div id="loader">
+    <div class="loader-ring"></div>
+    <div class="loader-text">Invocation du monde de Lugunica…</div>
+  </div>
+
+  <!-- Écran titre -->
+  <div id="title" class="overlay hidden">
+    <div class="title-inner">
+      <div class="logo"><span class="logo-re">Re:</span><span class="logo-zero">ZERO</span></div>
+      <div class="logo-jp">― ゼロから始める異世界生活 ―</div>
+      <div class="logo-sub">RETURN BY DEATH &nbsp;·&nbsp; RETOUR À LA MORT</div>
+
+      <button id="btn-play" class="btn-main">▶&nbsp;&nbsp;COMMENCER L'AVENTURE</button>
+
+      <div class="controls">
+        <div class="ctrl"><b>ZQSD / WASD</b><span>Se déplacer</span></div>
+        <div class="ctrl"><b>Souris</b><span>Glisser : regarder · Molette : zoom</span></div>
+        <div class="ctrl"><b>Clic gauche</b><span>Attaquer à l'épée</span></div>
+        <div class="ctrl"><b>Espace</b><span>Esquive roulée (invincible)</span></div>
+        <div class="ctrl"><b>Shift</b><span>Sprint</span></div>
+        <div class="ctrl"><b>Échap · M</b><span>Pause · Couper le son</span></div>
+      </div>
+
+      <p class="story">
+        Natsuki Subaru se réveille dans le royaume de Lugunica, sans un sou, sans allié…
+        <em>sauf le pouvoir de revenir en arrière à chaque mort.</em>
+        Affronte les mabeasts, survies aux vagues, et souviens-toi de tout.
+      </p>
+
+      <div class="disclaimer">Fan-jeu non officiel créé pour les fans de Re:Zero. Tous les droits appartiennent à leurs auteurs respectifs.</div>
+    </div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div class="hp-wrap">
+      <span class="hp-label">SUBARU</span>
+      <div class="hp-track">
+        <div id="hp-ghost"></div>
+        <div id="hp-fill"></div>
+      </div>
+      <span id="hp-num">100</span>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><span>VAGUE</span><b id="stat-wave">1</b></div>
+      <div class="stat"><span>MABEASTS</span><b id="stat-kills">0</b></div>
+      <div class="stat"><span>MORTS</span><b id="stat-deaths">0</b></div>
+    </div>
+
+    <div id="crosshair"></div>
+
+    <div id="banner" class="hidden">
+      <div id="banner-title"></div>
+      <div id="banner-sub"></div>
+    </div>
+
+    <div id="boss" class="hidden">
+      <div id="boss-name">LAPIN GÉANT</div>
+      <div class="boss-track"><div id="boss-fill"></div></div>
+    </div>
+
+    <div id="hint">ZQSD bouger · Glisser la souris regarder · Clic attaquer · Espace esquive · Shift courir · Échap pause · M son</div>
+    <div id="toast" class="hidden"></div>
+  </div>
+
+  <div id="vignette-hit"></div>
+  <div id="floaters"></div>
+
+  <!-- Mort / Return by Death -->
+  <div id="death-overlay" class="overlay hidden">
+    <div class="eyes">
+      <span class="eye left"><i></i></span>
+      <span class="eye right"><i></i></span>
+    </div>
+    <div class="death-title">RETURN&nbsp;BY&nbsp;DEATH</div>
+    <div class="death-quote">« Si tu meurs… le temps revient en arrière. Et toi, tu te souviens de tout. »</div>
+    <div class="death-sub">Retour au dernier souvenir…</div>
+    <div class="death-count">Morts&nbsp;: <b id="death-n">1</b></div>
+  </div>
+
+  <!-- Pause -->
+  <div id="pause-overlay" class="overlay hidden">
+    <div class="pause-title">PAUSE</div>
+    <div class="pause-sub">Échap pour reprendre</div>
+    <div class="pause-ctrl">ZQSD bouger · Clic attaquer · Espace esquive · Shift courir · M son</div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
