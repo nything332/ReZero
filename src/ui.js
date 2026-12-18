@@ -3,6 +3,7 @@
 export function createUI() {
   const $ = (id) => document.getElementById(id);
   const loader = $('loader');
+  const loaderText = $('loader-text');
   const title = $('title');
   const hud = $('hud');
   const hpFill = $('hp-fill');
@@ -29,6 +30,7 @@ export function createUI() {
   let vignetteTimer = null;
 
   return {
+    setLoading(text) { if (loaderText) loaderText.textContent = text; },
     hideLoader() { loader.classList.add('hidden'); },
     showTitle() { title.classList.remove('hidden'); },
     hideTitle() { title.classList.add('hidden'); },

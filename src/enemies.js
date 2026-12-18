@@ -1,232 +1,77 @@
-// ============ Ennemis : mabeasts (limaces, lapins) + boss Lapin Géant ============
+// ============ Ennemis : mabeasts — modèles GLB réels animés ============
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import {
-  terrainHeight, WATER_LEVEL, WORLD_BOUND,
-  clamp, lerp, damp, dampAngle, angleDelta, rand, TAU,
-} from './utils.js';
-
-// ---------- Helpers géométrie ----------
-function paint(geo, color) {
-  const c = color instanceof THREE.Color ? color : new THREE.Color(color);
-  const n = geo.attributes.position.count;
-  const arr = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) {
-    arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b;
-  }
-  geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-  return geo;
-}
-
-function mergeParts(parts) {
-  const geos = parts.map(({ geo, color, p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1] }) => {
-    let g = geo;
-    if (g.index) {
-      const ni = g.toNonIndexed();
-      g.dispose();
-      g = ni;
-    }
-    const m = new THREE.Matrix4().compose(
-      new THREE.Vector3(p[0], p[1], p[2]),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(r[0], r[1], r[2])),
-      new THREE.Vector3(s[0], s[1], s[2])
-    );
-    g.applyMatrix4(m);
-    return paint(g, color);
-  });
-  const merged = mergeGeometries(geos, false);
-  geos.forEach((g) => g.dispose());
-  return merged;
-}
-
-const S = (r = 1, w = 16, h = 12) => new THREE.SphereGeometry(r, w, h);
+import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
+import { terrainHeight, WATER_LEVEL, WORLD_BOUND, clamp, lerp, damp, dampAngle, angleDelta, rand, TAU } from './utils.js';
+import { normalizeModel } from './assets.js';
 
 // ------------------------------------------------------------------
-// Limace (mabeast)
+// Table des types de mabeasts
 // ------------------------------------------------------------------
-function buildSlime() {
-  const g = new THREE.Group();
+const TYPES = {
+  wraith: {   // spectre flottant (ancienne limace)
+    asset: 'ghost', height: 1.6, radius: 0.62, hp: 34, speed: 3.4, dmg: 8,
+    hover: 0.55, stop: 0.9, runDist: 99, humanoid: true,
+  },
+  fox: {      // renard mabeast rapide (ancien lapin)
+    asset: 'fox', height: 0.8, radius: 0.68, hp: 60, speed: 5.0, dmg: 12,
+    hover: 0, stop: 1.0, runDist: 6, humanoid: false,
+  },
+  skeleton: { // squelette guerrier
+    asset: 'skeleton', height: 1.75, radius: 0.62, hp: 90, speed: 4.1, dmg: 14,
+    hover: 0, stop: 0.95, runDist: 9, humanoid: true,
+  },
+  boss: {     // Grand Mabeast (tête de citrouille)
+    asset: 'boss', height: 3.1, radius: 1.5, hp: 850, speed: 2.9, dmg: 24,
+    hover: 0, stop: 5.5, runDist: 99, humanoid: true,
+  },
+};
+
+// ------------------------------------------------------------------
+// Instanciation d'un modèle GLB (clone squelette + matériaux)
+// ------------------------------------------------------------------
+function instantiate(gltf, targetHeight) {
+  const obj = cloneSkeleton(gltf.scene);
+  obj.updateMatrixWorld(true);
+  const wrapper = normalizeModel(obj, targetHeight);
   const mats = [];
-
-  const blobMat = new THREE.MeshStandardMaterial({
-    color: 0x4fd471,
-    transparent: true,
-    opacity: 0.72,
-    roughness: 0.12,
-    metalness: 0.0,
-    emissive: 0x178a3a,
-    emissiveIntensity: 0.55,
-    depthWrite: true,
-  });
-  mats.push(blobMat);
-
-  const blob = new THREE.Mesh(S(0.46, 22, 16), blobMat);
-  blob.position.y = 0.38;
-  blob.scale.set(1, 0.76, 1);
-  blob.castShadow = true;
-  g.add(blob);
-
-  const coreMat = new THREE.MeshStandardMaterial({
-    color: 0x8cff9e, emissive: 0x54ff7a, emissiveIntensity: 1.6, roughness: 0.4,
-  });
-  mats.push(coreMat);
-  const core = new THREE.Mesh(S(0.19, 12, 10), coreMat);
-  core.position.y = 0.4;
-  g.add(core);
-
-  // bulles
-  const bubbleMat = new THREE.MeshStandardMaterial({
-    color: 0xbfffd0, transparent: true, opacity: 0.55, roughness: 0.1, emissive: 0x2fae52, emissiveIntensity: 0.5,
-  });
-  mats.push(bubbleMat);
-  const bub1 = new THREE.Mesh(S(0.09, 10, 8), bubbleMat);
-  bub1.position.set(0.12, 0.72, 0.05);
-  g.add(bub1);
-  const bub2 = new THREE.Mesh(S(0.06, 10, 8), bubbleMat);
-  bub2.position.set(-0.1, 0.68, -0.08);
-  g.add(bub2);
-
-  // yeux + bouche
-  const faceMat = new THREE.MeshStandardMaterial({ color: 0x0d1a10, roughness: 0.5 });
-  mats.push(faceMat);
-  const eyeGeo = S(0.065, 10, 8);
-  const e1 = new THREE.Mesh(eyeGeo, faceMat);
-  e1.position.set(0.15, 0.47, 0.38);
-  e1.scale.set(1, 1.15, 0.7);
-  g.add(e1);
-  const e2 = e1.clone();
-  e2.position.x = -0.15;
-  g.add(e2);
-  const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.03, 0.04), faceMat);
-  mouth.position.set(0, 0.3, 0.42);
-  g.add(mouth);
-
-  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  return { group: g, mats, blob, core };
-}
-
-// ------------------------------------------------------------------
-// Lapin mabeast (normal & boss partagent le même gabarit)
-// ------------------------------------------------------------------
-function buildRabbit(isBoss = false) {
-  const g = new THREE.Group();
-  const mats = [];
-  const fur = isBoss ? 0x9aa2ab : 0xf3f1ea;
-  const furDark = isBoss ? 0x767e88 : 0xdedbd2;
-  const inner = isBoss ? 0x8a5a66 : 0xf0a8bc;
-
-  const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
-  mats.push(bodyMat);
-
-  const body = new THREE.Mesh(mergeParts([
-    { geo: S(0.45, 20, 16), color: fur, p: [0, 0.46, 0], s: [1, 0.95, 1.2] },
-    { geo: S(0.3, 20, 16), color: fur, p: [0, 0.78, 0.4] },
-    { geo: S(0.14, 12, 10), color: 0xffffff, p: [0, 0.5, -0.52] }, // queue
-    // pattes arrière
-    { geo: S(0.13, 12, 10), color: furDark, p: [0.26, 0.13, -0.1], s: [0.8, 0.6, 1.6] },
-    { geo: S(0.13, 12, 10), color: furDark, p: [-0.26, 0.13, -0.1], s: [0.8, 0.6, 1.6] },
-    // pattes avant
-    { geo: S(0.1, 12, 10), color: furDark, p: [0.15, 0.12, 0.34], s: [0.75, 0.6, 1.3] },
-    { geo: S(0.1, 12, 10), color: furDark, p: [-0.15, 0.12, 0.34], s: [0.75, 0.6, 1.3] },
-    // museau + dents
-    { geo: S(0.05, 10, 8), color: 0xe88aa0, p: [0, 0.72, 0.69] },
-    { geo: new THREE.BoxGeometry(0.05, 0.09, 0.03), color: 0xffffff, p: [0.035, 0.62, 0.65] },
-    { geo: new THREE.BoxGeometry(0.05, 0.09, 0.03), color: 0xffffff, p: [-0.035, 0.62, 0.65] },
-    // joues
-    { geo: S(0.1, 12, 10), color: fur, p: [0.2, 0.7, 0.5], s: [0.8, 0.8, 0.8] },
-    { geo: S(0.1, 12, 10), color: fur, p: [-0.2, 0.7, 0.5], s: [0.8, 0.8, 0.8] },
-  ]), bodyMat);
-  body.castShadow = true;
-  body.receiveShadow = true;
-  g.add(body);
-
-  // yeux rouges (matériau séparé, emissif)
-  const eyeMat = new THREE.MeshStandardMaterial({
-    color: 0x1a0000,
-    emissive: isBoss ? 0xff1133 : 0xcc1122,
-    emissiveIntensity: isBoss ? 2.0 : 1.3,
-    roughness: 0.3,
-  });
-  mats.push(eyeMat);
-  const eyeGeo = S(0.068, 12, 10);
-  const e1 = new THREE.Mesh(eyeGeo, eyeMat);
-  e1.position.set(0.155, 0.83, 0.6);
-  g.add(e1);
-  const e2 = e1.clone();
-  e2.position.x = -0.155;
-  g.add(e2);
-  if (isBoss) {
-    // yeux supplémentaires du boss
-    const e3 = new THREE.Mesh(S(0.05, 10, 8), eyeMat);
-    e3.position.set(0.0, 0.9, 0.62);
-    g.add(e3);
-  }
-
-  // oreilles articulées
-  const earMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
-  mats.push(earMat);
-  const earGeo = mergeParts([
-    { geo: new THREE.CapsuleGeometry(0.075, 0.44, 6, 12), color: fur, p: [0, 0.3, 0] },
-    { geo: new THREE.CapsuleGeometry(0.036, 0.34, 6, 10), color: inner, p: [0, 0.3, 0.035], s: [0.9, 1, 0.6] },
-  ]);
-  const ears = [];
-  for (const sx of [1, -1]) {
-    const pivot = new THREE.Group();
-    pivot.position.set(0.13 * sx, 1.0, 0.3);
-    const ear = new THREE.Mesh(earGeo, earMat);
-    ear.castShadow = true;
-    ear.position.y = 0.3;
-    pivot.add(ear);
-    pivot.rotation.x = -0.32;
-    pivot.rotation.z = -0.14 * sx;
-    g.add(pivot);
-    ears.push(pivot);
-  }
-
-  if (isBoss) {
-    // petite crête de poils hérissés
-    const crestMat = new THREE.MeshStandardMaterial({ color: 0x5c636b, roughness: 0.9 });
-    mats.push(crestMat);
-    for (let i = 0; i < 5; i++) {
-      const c = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.24, 5), crestMat);
-      c.position.set(0, 0.9 - i * 0.07, 0.12 - i * 0.13);
-      c.rotation.x = -0.5 - i * 0.12;
-      g.add(c);
+  wrapper.traverse((o) => {
+    if (o.isMesh || o.isSkinnedMesh) {
+      o.castShadow = true;
+      o.receiveShadow = true;
+      if (/LOD1/i.test(o.name)) o.visible = false; // LOD basse qualité
+      const cloneMat = (m) => {
+        const c = m.clone();
+        if (!mats.includes(c)) mats.push(c);
+        return c;
+      };
+      o.material = Array.isArray(o.material) ? o.material.map(cloneMat) : cloneMat(o.material);
     }
-  }
+  });
 
-  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  return { group: g, mats, ears, eyeMat };
+  const mixer = new THREE.AnimationMixer(wrapper);
+  const actions = {};
+  for (const clip of gltf.animations || []) actions[clip.name] = mixer.clipAction(clip);
+  return { wrapper, mixer, actions, mats };
 }
 
 // ------------------------------------------------------------------
 // Fabrique d'ennemi
 // ------------------------------------------------------------------
 function makeEnemy(type, pos, mgr) {
-  let built;
-  let radius, hp, speed, dmg, scale;
-
-  if (type === 'slime') {
-    built = buildSlime();
-    radius = 0.6; hp = 34; speed = 3.3; dmg = 8; scale = 1;
-  } else if (type === 'rabbit') {
-    built = buildRabbit(false);
-    radius = 0.62; hp = 60; speed = 4.7; dmg = 12; scale = 1;
-  } else {
-    built = buildRabbit(true);
-    radius = 2.1; hp = 850; speed = 2.9; dmg = 24; scale = 3.4;
-  }
+  const cfg = TYPES[type];
   const isBoss = type === 'boss';
+  const inst = instantiate(mgr.assets[cfg.asset], cfg.height);
+  const { wrapper: group, mixer, actions, mats } = inst;
 
-  const group = built.group;
   group.position.copy(pos);
-  group.scale.setScalar(scale * 0.01); // pousse depuis 0
+  group.scale.setScalar(0.01); // pousse depuis 0
   mgr.scene.add(group);
 
+  const baseMats = mats.map((m) => ({ e: m.emissive.clone(), i: m.emissiveIntensity ?? 1 }));
+
   const e = {
-    type, isBoss, group, radius: radius * scale, hp, maxHp: hp, speed, dmg, scale,
-    mats: built.mats,
-    ears: built.ears || null,
+    type, isBoss, cfg, group, mixer, actions, mats, baseMats,
+    radius: cfg.radius, hp: cfg.hp, maxHp: cfg.hp, speed: cfg.speed, dmg: cfg.dmg,
     state: 'spawn',
     t: 0,
     yaw: rand(TAU),
@@ -246,9 +91,29 @@ function makeEnemy(type, pos, mgr) {
     attackCd: rand(0.5, 1.2),
     summonCd: 6,
     breath: rand(TAU),
-    baseMats: built.mats.map((m) => ({ e: m.emissive.clone(), i: m.emissiveIntensity ?? 1 })),
-    spawnScale: scale,
+    animLock: 0,
+    curAnim: '',
     dead: false,
+    slamDone: false,
+    spawnScale: 1,
+  };
+
+  // ---------- Animation (one-shot + locomotion) ----------
+  e.play = (name, { once = false, fade = 0.14, timeScale = 1, lock = 0 } = {}) => {
+    const next = actions[name];
+    if (!next) return;
+    if (e.curAnim === name && !once) { next.timeScale = timeScale; return; }
+    const cur = actions[e.curAnim];
+    next.reset();
+    next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
+    next.clampWhenFinished = once;
+    next.timeScale = timeScale;
+    next.enabled = true;
+    next.setEffectiveWeight(1);
+    next.play();
+    if (cur && cur !== next) cur.crossFadeTo(next, fade, false);
+    e.curAnim = name;
+    if (lock > 0) e.animLock = lock;
   };
 
   // ---------- Dégâts reçus ----------
@@ -256,25 +121,32 @@ function makeEnemy(type, pos, mgr) {
     if (e.dead || e.state === 'spawn') return false;
     e.hp -= amount;
     e.flashT = 0.14;
-    e.staggerT = e.isBoss ? 0.1 : 0.26;
+    e.staggerT = isBoss ? 0.1 : 0.3;
+    if (!e.dead && actions.hit && e.state !== 'dead') {
+      e.play('hit', { once: true, fade: 0.06, lock: 0.55 });
+    }
     if (dir) {
-      const kb = e.isBoss ? 2.2 : 6.5;
+      const kb = isBoss ? 2.2 : 6.5;
       e.vel.x += dir.x * kb;
       e.vel.z += dir.z * kb;
-      if (!e.isBoss && Math.random() < 0.4) e.jumpV = Math.max(e.jumpV, 3.5);
     }
     if (e.hp <= 0) {
       e.dead = true;
       e.state = 'dead';
       e.deadT = 0;
+      e.animLock = 99;
+      e.play('death', { once: true, fade: 0.1 });
       mgr.onKill(e);
     }
     return true;
   };
 
   // ---------- IA ----------
-  const tmp = new THREE.Vector3();
-  const playerPos = () => mgr.player ? mgr.player.pos : new THREE.Vector3();
+  const playerPos = () => (mgr.player ? mgr.player.pos : new THREE.Vector3());
+  const distToPlayer = () => {
+    const pp = playerPos();
+    return Math.hypot(pp.x - e.group.position.x, pp.z - e.group.position.z);
+  };
 
   function facePlayer(dt, rate = 8) {
     const pp = playerPos();
@@ -283,12 +155,7 @@ function makeEnemy(type, pos, mgr) {
     e.group.rotation.y = e.yaw;
   }
 
-  function distToPlayer() {
-    const pp = playerPos();
-    return Math.hypot(pp.x - e.group.position.x, pp.z - e.group.position.z);
-  }
-
-  function startHop(targetDist, dur, leadPlayer) {
+  function startHop(dur, leadPlayer) {
     const pp = playerPos();
     e.hopFrom.copy(e.group.position);
     let tx = pp.x, tz = pp.z;
@@ -298,21 +165,23 @@ function makeEnemy(type, pos, mgr) {
     }
     let dx = tx - e.group.position.x, dz = tz - e.group.position.z;
     const d = Math.hypot(dx, dz) || 1;
-    // saute jusqu'à la cible (légèrement avant pour le contact)
-    const stop = Math.max(0.4, d - (e.isBoss ? 1.6 : 0.55));
+    const stop = Math.max(0.4, d - (isBoss ? 1.6 : 0.7));
     dx /= d; dz /= d;
     e.hopTo.set(e.group.position.x + dx * stop, 0, e.group.position.z + dz * stop);
     e.hopDur = dur;
     e.hopT = 0;
     e.hopping = true;
-    e.jumpV = e.isBoss ? 7.5 : 5.2;
+    e.jumpV = isBoss ? 7.5 : 5.6;
     e.jumpY = 0;
     e.yawTarget = Math.atan2(dx, dz);
+    if (actions.jump) e.play('jump', { once: true, fade: 0.08, lock: dur + 0.35 });
   }
 
   e.update = (dt, time) => {
     e.t += dt;
     e.breath += dt;
+    if (e.animLock > 0) e.animLock -= dt;
+    let wantsMove = false;
 
     // flash
     if (e.flashT > 0) {
@@ -331,31 +200,32 @@ function makeEnemy(type, pos, mgr) {
     // ---------- Mort ----------
     if (e.state === 'dead') {
       e.deadT += dt;
-      const k = clamp(e.deadT / 0.75, 0, 1);
-      const sc = e.spawnScale * (1 - k * 0.95);
-      e.group.scale.setScalar(Math.max(0.001, sc));
-      e.group.position.y -= dt * 0.5;
-      e.group.rotation.y += dt * (e.isBoss ? 1.4 : 5);
+      const k = clamp(e.deadT / 1.4, 0, 1);
+      e.group.scale.setScalar(Math.max(0.001, 1 - k * 0.9));
+      e.group.position.y -= dt * 0.35;
+      mixer.update(dt);
       return;
     }
 
     // ---------- Apparition ----------
     if (e.state === 'spawn') {
-      e.t += 0;
       const k = clamp(e.t / 0.55, 0, 1);
-      const overshoot = 1 + Math.sin(k * Math.PI) * 0.25;
-      e.group.scale.setScalar(e.spawnScale * k * k * overshoot);
-      e.group.position.y = pos.y + Math.sin(k * Math.PI) * 0.5;
+      const overshoot = 1 + Math.sin(k * Math.PI) * 0.18;
+      e.group.scale.setScalar(k * k * overshoot);
+      e.group.position.y = pos.y + Math.sin(k * Math.PI) * 0.4;
       if (k >= 1) {
         e.state = 'chase';
         e.t = 0;
         e.group.position.y = pos.y;
+        e.group.scale.setScalar(1);
+        if (!actions.spawn && !actions.idle) e.play('idle');
+      } else {
+        e.group.rotation.y = e.yaw += dt * 6;
+        mixer.update(dt);
+        return;
       }
-      e.group.rotation.y = e.yaw += dt * 6;
-      return;
     }
 
-    // ---------- Stagger ----------
     if (e.staggerT > 0) e.staggerT -= dt;
 
     // recul
@@ -365,7 +235,6 @@ function makeEnemy(type, pos, mgr) {
     e.vel.x *= decay;
     e.vel.z *= decay;
 
-    // limite du monde
     const r = Math.hypot(e.group.position.x, e.group.position.z);
     if (r > WORLD_BOUND - 2) {
       const k = (WORLD_BOUND - 2) / r;
@@ -374,8 +243,10 @@ function makeEnemy(type, pos, mgr) {
     }
 
     const ground = terrainHeight(e.group.position.x, e.group.position.z);
+    const d = distToPlayer();
+    const playerDead = mgr.player?.isDead;
 
-    // saut en cours
+    // ---------- Saut (renard / boss) ----------
     if (e.hopping) {
       e.hopT += dt;
       const p = clamp(e.hopT / e.hopDur, 0, 1);
@@ -386,138 +257,121 @@ function makeEnemy(type, pos, mgr) {
       if (e.jumpY <= 0) {
         e.jumpY = 0;
         e.hopping = false;
-        // écrasement à l'atterrissage
-        e.landT = 0.18;
       }
       e.group.rotation.y = dampAngle(e.group.rotation.y, e.yawTarget, 10, dt);
       e.yaw = e.group.rotation.y;
     } else {
-      e.jumpY = Math.max(0, e.jumpY);
       if (e.attackCd > 0) e.attackCd -= dt;
       if (e.cooldown > 0) e.cooldown -= dt;
+      if (e.attackCdContact > 0) e.attackCdContact -= dt;
 
-      const d = distToPlayer();
+      // ---------- Chasse continue ----------
+      wantsMove = false;
+      if (e.state === 'chase' && e.staggerT <= 0 && !playerDead) {
+        facePlayer(dt, isBoss ? 4.5 : 7);
+        wantsMove = d > e.cfg.stop;
 
-      if (e.staggerT <= 0) {
-        if (e.type === 'slime') {
-          facePlayer(dt, 6);
-          if (e.cooldown <= 0 && !mgr.player?.isDead) {
-            startHop(d, 0.42, false);
-            e.cooldown = rand(0.55, 0.85);
+        if (type === 'fox') {
+          // bond d'attaque
+          if (e.cooldown <= 0 && d > 2.2 && d < 14) {
+            startHop(clamp(d * 0.09, 0.3, 0.6), true);
+            e.cooldown = rand(0.7, 1.2);
+            wantsMove = false;
           }
-        } else if (e.type === 'rabbit') {
-          facePlayer(dt, 7);
-          if (e.cooldown <= 0 && d > 1.4 && !mgr.player?.isDead) {
-            startHop(d, clamp(d * 0.09, 0.3, 0.62), true);
-            e.cooldown = d < 6 ? rand(0.7, 1.0) : rand(0.5, 0.85);
-          }
-        } else {
-          // ---- Boss ----
-          facePlayer(dt, 4.5);
+        } else if (type === 'boss') {
           e.summonCd -= dt;
           if (e.summonCd <= 0 && mgr.activeCount() < 14) {
             e.summonCd = 9;
             mgr.summonAdds(e, 3);
+            if (actions.roar) e.play('roar', { once: true, fade: 0.1, lock: 1.5 });
           }
-          if (e.attackCd <= 0 && !mgr.player?.isDead) {
+          if (e.attackCd <= 0) {
             if (d < 7.5 && e.state !== 'slam') {
               e.state = 'slam';
               e.t = 0;
+              if (actions.attack_2) e.play('attack_2', { once: true, fade: 0.08, lock: 1.45 });
             } else if (d < 17) {
-              startHop(d, 0.6, true);
+              startHop(0.6, true);
               e.attackCd = 3.2;
             } else {
               e.attackCd = 0.8;
             }
           }
-          if (e.state === 'slam') {
-            const st = e.t;
-            if (st < 0.8) {
-              // préparation : se redresser
-              const k = st / 0.8;
-              e.group.scale.set(e.spawnScale * (1 - k * 0.08), e.spawnScale * (1 + k * 0.16), e.spawnScale * (1 - k * 0.08));
-              e.group.rotation.x = -k * 0.4;
-            } else if (!e.slamDone) {
-              e.slamDone = true;
-              e.group.rotation.x = 0;
-              e.group.scale.setScalar(e.spawnScale);
-              const pp = playerPos();
-              const pd = Math.hypot(pp.x - e.group.position.x, pp.z - e.group.position.z);
-              mgr.fx.shockwave(e.group.position, 9, 0xffb3c0);
-              mgr.fx.addShake(0.9);
-              mgr.audio.shock();
-              if (pd < 8.6) mgr.player.takeDamage(26, e.group.position);
-            } else if (st > 1.5) {
-              e.state = 'chase';
-              e.slamDone = false;
-              e.attackCd = 3.4;
-            }
-          }
         }
-      }
 
-      // déplacement lent hors saut (boss en chasse)
-      if (e.type === 'boss' && e.state === 'chase' && e.staggerT <= 0) {
-        const pp = playerPos();
-        let dx = pp.x - e.group.position.x, dz = pp.z - e.group.position.z;
-        const dd = Math.hypot(dx, dz) || 1;
-        if (dd > 5) {
+        if (wantsMove) {
+          let dx = playerPos().x - e.group.position.x;
+          let dz = playerPos().z - e.group.position.z;
+          const dd = Math.hypot(dx, dz) || 1;
           e.group.position.x += (dx / dd) * e.speed * dt;
           e.group.position.z += (dz / dd) * e.speed * dt;
         }
       }
 
-      // dégâts de contact
+      // ---------- Coup de boss ----------
+      if (e.state === 'slam') {
+        const st = e.t;
+        if (st < 0.8) {
+          const k = st / 0.8;
+          e.group.scale.set(1 - k * 0.06, 1 + k * 0.14, 1 - k * 0.06);
+          e.group.rotation.x = -k * 0.35;
+        } else if (!e.slamDone) {
+          e.slamDone = true;
+          e.group.rotation.x = 0;
+          e.group.scale.setScalar(1);
+          const pp = playerPos();
+          const pd = Math.hypot(pp.x - e.group.position.x, pp.z - e.group.position.z);
+          mgr.fx.shockwave(e.group.position, 9, 0xffb3c0);
+          mgr.fx.addShake(0.9);
+          mgr.audio.shock();
+          if (pd < 8.6) mgr.player.takeDamage(26, e.group.position);
+        } else if (st > 1.5) {
+          e.state = 'chase';
+          e.slamDone = false;
+          e.attackCd = 3.4;
+        }
+      }
+
+      // ---------- Dégâts de contact ----------
       if (e.attackCdContact === undefined) e.attackCdContact = 0;
-      e.attackCdContact -= dt;
-      const dd = distToPlayer();
-      if (dd < e.radius + 0.55 && e.attackCdContact <= 0) {
-        if (mgr.player.takeDamage(e.dmg, e.group.position)) {
-          e.attackCdContact = 1.1;
-        } else if (mgr.player.mode === 'roll') {
-          e.attackCdContact = 0.5; // esquivé : petit délai
+      if (d < e.radius + 0.55 && e.attackCdContact <= 0 && e.state !== 'slam') {
+        if (e.state === 'chase' || e.hopping) {
+          if (mgr.player.takeDamage(e.dmg, e.group.position)) {
+            e.attackCdContact = 1.1;
+            if (actions.attack_1 && !e.hopping) e.play('attack_1', { once: true, fade: 0.08, lock: 0.7 });
+          } else if (mgr.player.mode === 'roll') {
+            e.attackCdContact = 0.5;
+          }
         }
       }
     }
 
-    // hauteur / atterrissage
-    let squash = 1;
-    if (e.landT > 0) {
-      e.landT -= dt;
-      squash = 0.78 + (1 - 0.78) * (1 - e.landT / 0.18);
-    }
-    e.group.position.y = ground + e.jumpY;
-
-    // squash & stretch + respiration
-    const base = e.spawnScale;
-    const stretch = e.hopping ? clamp(e.jumpV * 0.06, -0.2, 0.35) : 0;
-    const breathe = Math.sin(e.breath * (e.isBoss ? 1.6 : 3)) * 0.04;
-    if (e.state !== 'slam') {
-      e.group.scale.set(
-        base * (1 + stretch * 0.5 + breathe * 0.5) * (2 - squash),
-        base * (1 + stretch + breathe) * squash,
-        base * (1 + stretch * 0.5 + breathe * 0.5) * (2 - squash)
-      );
+    // ---------- Hauteur ----------
+    if (e.hopping) {
+      e.group.position.y = ground + e.jumpY;
+    } else if (cfg.hover > 0) {
+      e.group.position.y = ground + cfg.hover + Math.sin(e.breath * 2.2) * 0.12;
+    } else {
+      e.group.position.y = ground;
     }
 
-    // oreilles
-    if (e.ears) {
-      const lag = clamp(-e.jumpV * 0.05, -0.5, 0.5);
-      const wob = Math.sin(e.breath * 5) * 0.06;
-      e.ears[0].rotation.x = -0.32 + lag * 0.6 + wob;
-      e.ears[1].rotation.x = -0.32 + lag * 0.6 - wob;
-      e.ears[0].rotation.z = -0.14 + Math.sin(e.breath * 4.2) * 0.05;
-      e.ears[1].rotation.z = 0.14 - Math.sin(e.breath * 4.2) * 0.05;
-    }
-
-    // bulles de limace
-    if (e.type === 'slime') {
-      const blob = e.group.children[0];
-      if (blob) {
-        blob.rotation.y += dt * 0.6;
-        blob.position.y = 0.38 + Math.sin(e.breath * 3.2) * 0.03;
+    // ---------- Choix d'animation ----------
+    if (e.animLock <= 0) {
+      if (e.hopping) {
+        if (actions.jump) e.play('jump', { once: true, fade: 0.08, lock: e.hopDur + 0.3 });
+      } else if (e.staggerT > 0 && actions.hit) {
+        e.play('hit', { once: true, fade: 0.06, lock: 0.5 });
+      } else if (wantsMove) {
+        const runIt = d > e.cfg.runDist;
+        if (runIt && actions.run) e.play('run');
+        else if (actions.walk) e.play('walk');
+        else if (actions.idle) e.play('idle');
+      } else if (actions.idle) {
+        e.play('idle');
       }
     }
+
+    mixer.update(dt);
   };
 
   return e;
@@ -526,9 +380,9 @@ function makeEnemy(type, pos, mgr) {
 // ------------------------------------------------------------------
 // Gestionnaire
 // ------------------------------------------------------------------
-export function createEnemyManager(scene, fx, audio) {
+export function createEnemyManager(scene, fx, audio, assets) {
   const mgr = {
-    scene, fx, audio,
+    scene, fx, audio, assets,
     list: [],
     queue: [],
     player: null,
@@ -568,6 +422,7 @@ export function createEnemyManager(scene, fx, audio) {
     const pos = spawnPoint(playerPos);
     const e = makeEnemy(type, pos, mgr);
     mgr.list.push(e);
+    if (e.actions.spawn) e.play('spawn', { once: true, fade: 0.05, lock: 1.15 });
     fx.portal(pos);
     audio.summon();
     if (e.isBoss) mgr.boss = e;
@@ -575,7 +430,6 @@ export function createEnemyManager(scene, fx, audio) {
   }
 
   function summonAdds(boss, count) {
-    const pp = mgr.player ? mgr.player.pos : boss.group.position;
     for (let i = 0; i < count; i++) {
       const a = rand(TAU);
       const d = rand(3, 6);
@@ -585,27 +439,35 @@ export function createEnemyManager(scene, fx, audio) {
       const h = terrainHeight(x, z);
       if (h < WATER_LEVEL + 0.6) continue;
       const pos = new THREE.Vector3(x, h, z);
-      const e = makeEnemy('rabbit', pos, mgr);
+      const type = Math.random() < 0.5 ? 'fox' : 'skeleton';
+      const e = makeEnemy(type, pos, mgr);
       mgr.list.push(e);
+      if (e.actions.spawn) e.play('spawn', { once: true, fade: 0.05, lock: 1.15 });
       fx.portal(pos);
     }
     fx.addShake(0.4);
     audio.bossRoar();
   }
 
-  function onKill(e) {    mgr.kills++;
-    const col = e.type === 'slime' ? [0x54ff8a, 0x9dffbc, 0x2fae52]
-      : e.isBoss ? [0xff4b63, 0xffffff, 0xb79bff]
-      : [0xffffff, 0xffd9e2, 0xf3f1ea];
-    fx.particles(e.isBoss ? new THREE.Vector3(e.group.position.x, e.group.position.y + 2, e.group.position.z) : e.group.position, {
-      count: e.isBoss ? 90 : 26,
-      color: col,
-      speed: e.isBoss ? 9 : 5,
-      up: 3,
-      life: e.isBoss ? 1.3 : 0.8,
-      size: e.isBoss ? 1.1 : 0.55,
-      gravity: 7,
-    });
+  function onKill(e) {
+    mgr.kills++;
+    const col = e.type === 'wraith' ? [0x9dffbc, 0x54ff8a, 0xd7ffe9]
+      : e.isBoss ? [0xff4b63, 0xffd166, 0xffffff]
+      : [0xffffff, 0xffd9e2, 0xb79bff];
+    fx.particles(
+      e.isBoss
+        ? new THREE.Vector3(e.group.position.x, e.group.position.y + 2, e.group.position.z)
+        : e.group.position,
+      {
+        count: e.isBoss ? 90 : 26,
+        color: col,
+        speed: e.isBoss ? 9 : 5,
+        up: 3,
+        life: e.isBoss ? 1.3 : 0.8,
+        size: e.isBoss ? 1.1 : 0.55,
+        gravity: 7,
+      }
+    );
     audio.enemyDie();
     if (e.isBoss) {
       fx.addShake(1.4);
@@ -617,28 +479,30 @@ export function createEnemyManager(scene, fx, audio) {
     if (mgr.onKillCb) mgr.onKillCb(e);
   }
 
-  // ---------- Vagues ----------
   mgr.activeCount = activeCount;
   mgr.summonAdds = summonAdds;
   mgr.onKill = onKill;
 
+  // ---------- Vagues ----------
   function startWave(n, playerPos) {
     mgr.queue.length = 0;
     let delay = 0;
     const step = 0.38;
 
     if (n % 4 === 0) {
-      // Vague de boss
       add('boss', playerPos, 0.4);
       const adds = 4 + Math.floor(n * 0.6);
-      for (let i = 0; i < adds; i++) add(Math.random() < 0.5 ? 'rabbit' : 'slime', playerPos, 2.5 + i * step);
+      for (let i = 0; i < adds; i++) {
+        add(Math.random() < 0.5 ? 'fox' : 'skeleton', playerPos, 2.5 + i * step);
+      }
     } else {
       const pool = [];
-      const slimes = Math.min(13, 4 + Math.floor(n * 0.9));
-      const rabbits = Math.min(13, 1 + Math.floor(n * 1.4));
-      for (let i = 0; i < slimes; i++) pool.push('slime');
-      for (let i = 0; i < rabbits; i++) pool.push('rabbit');
-      // mélange
+      const wraiths = Math.min(12, 4 + Math.floor(n * 0.8));
+      const foxes = Math.min(12, 1 + Math.floor(n * 1.2));
+      const skeletons = n >= 3 ? Math.min(7, n - 2) : 0;
+      for (let i = 0; i < wraiths; i++) pool.push('wraith');
+      for (let i = 0; i < foxes; i++) pool.push('fox');
+      for (let i = 0; i < skeletons; i++) pool.push('skeleton');
       for (let i = pool.length - 1; i > 0; i--) {
         const j = (Math.random() * (i + 1)) | 0;
         [pool[i], pool[j]] = [pool[j], pool[i]];
@@ -652,7 +516,6 @@ export function createEnemyManager(scene, fx, audio) {
   }
 
   function update(dt, time) {
-    // file d'apparition
     for (let i = mgr.queue.length - 1; i >= 0; i--) {
       const q = mgr.queue[i];
       q.delay -= dt;
@@ -664,13 +527,12 @@ export function createEnemyManager(scene, fx, audio) {
     for (let i = mgr.list.length - 1; i >= 0; i--) {
       const e = mgr.list[i];
       e.update(dt, time);
-      if (e.state === 'dead' && e.deadT > 0.8) {
+      if (e.state === 'dead' && e.deadT > (e.isBoss ? 1.9 : 1.5)) {
         mgr.scene.remove(e.group);
         e.group.traverse((o) => {
-          if (o.isMesh) {
-            o.geometry?.dispose?.();
+          if (o.isMesh && o.material) {
             if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose());
-            else o.material?.dispose?.();
+            else o.material.dispose(); // géométrie partagée : ne pas disposer
           }
         });
         mgr.list.splice(i, 1);
@@ -679,7 +541,15 @@ export function createEnemyManager(scene, fx, audio) {
   }
 
   function clearAll() {
-    for (const e of mgr.list) mgr.scene.remove(e.group);
+    for (const e of mgr.list) {
+      mgr.scene.remove(e.group);
+      e.group.traverse((o) => {
+        if (o.isMesh && o.material) {
+          if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose());
+          else o.material.dispose();
+        }
+      });
+    }
     mgr.list.length = 0;
     mgr.queue.length = 0;
     mgr.boss = null;
