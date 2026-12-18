@@ -1,7 +1,7 @@
 # Re:ZERO — Return by Death ⚔️
 
 **Fan-jeu d'action 3D jouable dans le navigateur**, inspiré de *Re:Zero kara Hajimeru Isekai Seikatsu*.
-Tout est généré procéduralement : modèles, terrain, animations, ciel, sons et musique — aucun asset externe.
+Vrais modèles 3D animés (fichiers GLB : personnages, créatures, arbres…) + terrain, ciel, sons et musique générés procéduralement.
 
 ## 📱 Jouer sur téléphone
 
@@ -50,11 +50,11 @@ npx cap add android && npx cap sync android # préparer le projet Android (local
 
 ## ⚙️ Contenu
 
-- **Joueur** : Natsuki Subaru modélisé en procédural (cheveux piquants, tracksuit vert à bandes, épée), animation procédurale complète (marche, course, combo, roulade, chute).
-- **Ennemis mabeasts** : limaces acides, lapins aux yeux rouges (sauts avec squash & stretch), **Lapin Géant** (boss : écrasement avec onde de choc + invocations).
+- **Joueur** : modèle 3D riggé animé de Subaru (tracksuit vert recoloré, épée tenue à la main droite) — idle, marche, course, coup d'épée synchronisé sur les dégâts, roulade, mort.
+- **Ennemis mabeasts** : spectres flottants, renards rapides (bonds), squelettes guerriers, et le **Grand Mabeast** (boss : écrasement avec onde de choc + invocations) — tous en modèles GLB animés (apparition, attaques, dégâts, mort).
 - **Vagues infinies** avec boss toutes les 4 vagues, soins entre les vagues, compteur de kills et de morts.
 - **Return by Death** : à chaque mort, écran des yeux violets de Satella, retour au point de départ de la vague — mais tu te souviens de tout.
-- **Monde** : terrain sculpté avec lac, sentier de terre, herbe instanciée au vent (22 000 brins), arbres, rochers, fleurs, lucioles, et la **Baleine Blanche** qui vole dans le ciel.
+- **Monde** : terrain sculpté avec lac, sentier de terre, herbe instanciée au vent (22 000 brins), **vrais arbres/rochers/buissons/champignons en GLB** instanciés, fleurs, lucioles, et la **Baleine Blanche** qui vole dans le ciel.
 - **Graphismes** : éclairage heure dorée + ombres PCF, ciel procédural (gradient, soleil, nuages fbm), eau avec réflexion spéculaire, bloom HDR, vignette + grain + grade couleur, MSAA 4×.
 - **Audio** : 100 % procédural WebAudio (vent, pad musical en boucle, mélodie aléatoire, effets de combat).
 
@@ -64,16 +64,18 @@ npx cap add android && npx cap sync android # préparer le projet Android (local
 index.html      # page + overlays (titre, HUD, mort, pause)
 style.css       # interface
 src/
-  main.js       # boucle, états, entrées, vagues, caméra
+  main.js       # boucle, états, entrées, vagues, caméra, chargement des modèles
   scene.js      # rendu, lumières, ciel, post-traitement
-  world.js      # terrain, eau, herbe, arbres, baleine…
-  player.js     # modèle + contrôleur Subaru
-  enemies.js    # modèles + IA mabeasts + boss
+  world.js      # terrain, eau, herbe, végétation GLB instanciée, baleine…
+  assets.js     # chargement des GLB (GLTFLoader) + normalisation
+  player.js     # modèle animé + contrôleur Subaru
+  enemies.js    # modèles animés + IA mabeasts + boss
   fx.js         # particules, arcs d'épée, secousses, dégâts flottants
   audio.js      # synthèse audio WebAudio
   ui.js         # HUD
   utils.js      # bruit procédural, terrain, maths
-test/smoke.mjs  # simulation headless sans WebGL
+public/models/  # 18 fichiers GLB (personnages, créatures, nature)
+test/smoke.mjs  # simulation headless sans WebGL (charge les vrais GLB)
 ```
 
 ---

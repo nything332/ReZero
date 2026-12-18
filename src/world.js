@@ -20,27 +20,6 @@ function paint(geo, color) {
   return geo;
 }
 
-function mergeParts(parts) {
-  const geos = parts.map(({ geo, color, p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1] }) => {
-    let g = geo;
-    // toutes les géométries doivent être du même type (indexées ou non)
-    if (g.index) {
-      const ni = g.toNonIndexed();
-      g.dispose();
-      g = ni;
-    }
-    const m = new THREE.Matrix4().compose(
-      new THREE.Vector3(p[0], p[1], p[2]),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(r[0], r[1], r[2])),
-      new THREE.Vector3(s[0], s[1], s[2])
-    );
-    g.applyMatrix4(m);
-    return paint(g, color);
-  });
-  const merged = mergeGeometries(geos, false);
-  geos.forEach((g) => g.dispose());
-  return merged;
-}
 
 // ------------------------------------------------------------------
 // Terrain
@@ -350,59 +329,76 @@ function buildGrass() {
 // ------------------------------------------------------------------
 // Arbres
 // ------------------------------------------------------------------
-function makeBroadleafGeometry() {
-  const trunk = new THREE.CylinderGeometry(0.2, 0.42, 3.4, 7, 1);
-  trunk.translate(0, 1.7, 0);
-  const parts = [{ geo: trunk, color: 0x5b4430 }];
-
-  // branches
-  for (let i = 0; i < 3; i++) {
-    const b = new THREE.CylinderGeometry(0.07, 0.14, 1.6, 5);
-    const a = (i / 3) * TAU + 0.5;
-    b.rotateZ(Math.PI / 2.6);
-    b.rotateY(a);
-    b.translate(Math.cos(a) * 0.7, 3.1 + i * 0.28, Math.sin(a) * 0.7);
-    parts.push({ geo: b, color: 0x5b4430 });
+/** Extrait les géométries d'un GLB groupées par matériau (pour InstancedMesh). */
+function extractParts(gltf) {
+  gltf.scene.updateMatrixWorld(true);
+  const byMat = new Map();
+  gltf.scene.traverse((o) => {
+    if (!o.isMesh || !o.geometry) return;
+    let g = o.geometry.clone();
+    g.applyMatrix4(o.matrixWorld);
+    for (const name of Object.keys(g.attributes)) {
+      if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
+    }
+    if (!g.attributes.normal) g.computeVertexNormals();
+    if (!g.attributes.uv) {
+      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    }
+    if (g.index) { const ni = g.toNonIndexed(); g.dispose(); g = ni; }
+    const key = o.material.uuid;
+    if (!byMat.has(key)) byMat.set(key, { mat: o.material, geos: [] });
+    byMat.get(key).geos.push(g);
+  });
+  const out = [];
+  for (const { mat, geos } of byMat.values()) {
+    const merged = mergeGeometries(geos, false);
+    geos.forEach((x) => x.dispose());
+    if (merged) out.push({ geo: merged, mat });
+    else console.warn('[world] fusion échouée pour', mat.name);
   }
-
-  // feuillage en boules
-  const blobs = [
-    [0, 4.5, 0, 1.9],
-    [1.1, 4.0, 0.6, 1.3],
-    [-1.0, 4.1, -0.5, 1.35],
-    [0.4, 3.7, -1.1, 1.15],
-    [-0.5, 3.8, 1.05, 1.2],
-    [0.2, 5.3, -0.3, 1.25],
-  ];
-  for (const [x, y, z, s] of blobs) {
-    const g = new THREE.IcosahedronGeometry(1, 1);
-    const hue = 0.27 + rand(-0.035, 0.045);
-    parts.push({
-      geo: g,
-      color: new THREE.Color().setHSL(hue, 0.55, rand(0.3, 0.42)),
-      p: [x + rand(-0.15, 0.15), y + rand(-0.1, 0.1), z + rand(-0.15, 0.15)],
-      s: [s, s * rand(0.8, 1.0), s],
-    });
-  }
-  return mergeParts(parts);
+  return out;
 }
 
-function makePineGeometry() {
-  const trunk = new THREE.CylinderGeometry(0.16, 0.3, 2.6, 6);
-  trunk.translate(0, 1.3, 0);
-  const parts = [{ geo: trunk, color: 0x4d3a28 }];
-  const tiers = [
-    [2.3, 1.75, 2.3],
-    [3.5, 1.4, 1.95],
-    [4.6, 1.0, 1.5],
-    [5.5, 0.65, 1.05],
-  ];
-  for (const [y, r, h] of tiers) {
-    const c = new THREE.ConeGeometry(r, h, 8);
-    c.translate(0, y, 0);
-    parts.push({ geo: c, color: new THREE.Color().setHSL(0.31, 0.45, rand(0.2, 0.3)) });
+/** Instancie un ensemble de modèles statiques sur le terrain. */
+function buildGLTFVariants(assets, variants) {
+  const group = new THREE.Group();
+  const dummy = new THREE.Object3D();
+  for (const v of variants) {
+    const gltf = assets[v.key];
+    if (!gltf) continue;
+    const parts = extractParts(gltf);
+    if (!parts.length) continue;
+    const box = new THREE.Box3();
+    for (const p of parts) {
+      p.geo.computeBoundingBox();
+      box.union(p.geo.boundingBox);
+    }
+    const rawH = Math.max(0.01, box.max.y - box.min.y);
+    const spots = scatter(v.count, v.minR ?? 13, {
+      maxR: v.maxR ?? 205,
+      centerClear: v.centerClear ?? 13,
+      pathClear: v.pathClear ?? 5,
+      slopeCheck: v.slopeCheck ?? true,
+    });
+    const matrices = spots.map((s) => {
+      dummy.position.set(s.x, s.h - (v.sink ?? 0.08), s.z);
+      dummy.rotation.set(rand(-0.05, 0.05), rand(TAU), rand(-0.05, 0.05));
+      const sc = (v.height / rawH) * rand(0.78, 1.3);
+      dummy.scale.set(sc * rand(0.9, 1.12), sc, sc * rand(0.9, 1.12));
+      dummy.updateMatrix();
+      return dummy.matrix.clone();
+    });
+    for (const { geo, mat } of parts) {
+      if (!matrices.length) break;
+      const im = new THREE.InstancedMesh(geo, mat, matrices.length);
+      matrices.forEach((m, i) => im.setMatrixAt(i, m));
+      im.instanceMatrix.needsUpdate = true;
+      im.castShadow = true;
+      im.receiveShadow = true;
+      group.add(im);
+    }
   }
-  return mergeParts(parts);
+  return group;
 }
 
 function scatter(count, minR, opts = {}) {
@@ -429,93 +425,26 @@ function scatter(count, minR, opts = {}) {
   return out;
 }
 
-function buildTrees() {
-  const mat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.92,
-    metalness: 0,
-    flatShading: true,
-  });
-  const group = new THREE.Group();
-
-  const broadGeo = makeBroadleafGeometry();
-  const pineGeo = makePineGeometry();
-
-  const broadSpots = scatter(75, 14, { maxR: 205, centerClear: 13, slopeCheck: true });
-  const pineSpots = scatter(65, 16, { maxR: 208, centerClear: 15, slopeCheck: true });
-
-  const dummy = new THREE.Object3D();
-  const broad = new THREE.InstancedMesh(broadGeo, mat, broadSpots.length);
-  broadSpots.forEach((s, i) => {
-    dummy.position.set(s.x, s.h - 0.1, s.z);
-    dummy.rotation.set(rand(-0.05, 0.05), rand(TAU), rand(-0.05, 0.05));
-    const sc = rand(0.75, 1.65);
-    dummy.scale.set(sc * rand(0.9, 1.15), sc, sc * rand(0.9, 1.15));
-    dummy.updateMatrix();
-    broad.setMatrixAt(i, dummy.matrix);
-  });
-  broad.castShadow = true;
-  broad.receiveShadow = true;
-  broad.instanceMatrix.needsUpdate = true;
-  group.add(broad);
-
-  const pine = new THREE.InstancedMesh(pineGeo, mat, pineSpots.length);
-  pineSpots.forEach((s, i) => {
-    dummy.position.set(s.x, s.h - 0.1, s.z);
-    dummy.rotation.set(rand(-0.04, 0.04), rand(TAU), rand(-0.04, 0.04));
-    const sc = rand(0.7, 1.6);
-    dummy.scale.set(sc, sc * rand(0.9, 1.3), sc);
-    dummy.updateMatrix();
-    pine.setMatrixAt(i, dummy.matrix);
-  });
-  pine.castShadow = true;
-  pine.receiveShadow = true;
-  pine.instanceMatrix.needsUpdate = true;
-  group.add(pine);
-
-  return group;
-}
-
-// ------------------------------------------------------------------
-// Rochers
-// ------------------------------------------------------------------
-function buildRocks() {
-  const base = new THREE.IcosahedronGeometry(1, 1);
-  const pos = base.attributes.position;
-  const v = new THREE.Vector3();
-  for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i);
-    const key = Math.round(v.x * 50) * 73856093 ^ Math.round(v.y * 50) * 19349663 ^ Math.round(v.z * 50) * 83492791;
-    const s = 0.72 + ((Math.abs(key) % 1000) / 1000) * 0.6;
-    v.multiplyScalar(s);
-    pos.setXYZ(i, v.x, v.y * 0.8, v.z);
-  }
-  base.computeVertexNormals();
-  const n = base.attributes.position.count;
-  const cols = new Float32Array(n * 3);
-  const c = new THREE.Color();
-  for (let i = 0; i < n; i++) {
-    c.setHSL(0.09, 0.08, rand(0.34, 0.5));
-    cols[i * 3] = c.r; cols[i * 3 + 1] = c.g; cols[i * 3 + 2] = c.b;
-  }
-  base.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true });
-  const spots = scatter(95, 8, { maxR: 200, centerClear: 7, pathClear: 4 });
-  const mesh = new THREE.InstancedMesh(base, mat, spots.length);
-  const dummy = new THREE.Object3D();
-  spots.forEach((s, i) => {
-    const sc = rand(0.35, 1.9);
-    dummy.position.set(s.x, s.h - sc * rand(0.1, 0.4), s.z);
-    dummy.rotation.set(rand(-0.5, 0.5), rand(TAU), rand(-0.5, 0.5));
-    dummy.scale.set(sc, sc * rand(0.6, 1.1), sc);
-    dummy.updateMatrix();
-    mesh.setMatrixAt(i, dummy.matrix);
-  });
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  mesh.instanceMatrix.needsUpdate = true;
-  return mesh;
+function buildVegetation(assets) {
+  const K = IS_MOBILE ? 0.55 : 1;
+  const trees = [
+    { key: 'tree1', height: 7.0, count: Math.round(24 * K) },
+    { key: 'tree2', height: 7.6, count: Math.round(22 * K) },
+    { key: 'tree3', height: 6.4, count: Math.round(20 * K) },
+    { key: 'pine1', height: 8.2, count: Math.round(20 * K) },
+    { key: 'pine2', height: 7.2, count: Math.round(18 * K) },
+    { key: 'pine3', height: 8.8, count: Math.round(16 * K) },
+    { key: 'twisted', height: 9.5, count: Math.round(14 * K), minR: 26, centerClear: 26 },
+  ];
+  const rocks = [
+    { key: 'rock1', height: 1.5, count: Math.round(34 * K), sink: 0.35, slopeCheck: false, centerClear: 7 },
+    { key: 'rock2', height: 1.1, count: Math.round(30 * K), sink: 0.3, slopeCheck: false, centerClear: 7 },
+  ];
+  const decor = [
+    { key: 'bush', height: 0.95, count: Math.round(60 * K), sink: 0.1, slopeCheck: false, centerClear: 6, pathClear: 4.5 },
+    { key: 'mushroom', height: 0.4, count: Math.round(55 * K), sink: 0.02, slopeCheck: false, centerClear: 5, pathClear: 4 },
+  ];
+  return buildGLTFVariants(assets, [...trees, ...rocks, ...decor]);
 }
 
 // ------------------------------------------------------------------
@@ -709,7 +638,7 @@ function buildFireflies() {
 // ------------------------------------------------------------------
 // Monde complet
 // ------------------------------------------------------------------
-export function createWorld(scene) {
+export function createWorld(scene, assets) {
   const terrain = buildTerrain();
   scene.add(terrain);
 
@@ -719,11 +648,8 @@ export function createWorld(scene) {
   const grass = buildGrass();
   scene.add(grass.mesh);
 
-  const trees = buildTrees();
-  scene.add(trees);
-
-  const rocks = buildRocks();
-  scene.add(rocks);
+  const vegetation = buildVegetation(assets);
+  scene.add(vegetation);
 
   const flowers = buildFlowers();
   scene.add(flowers);
@@ -777,5 +703,5 @@ export function createWorld(scene) {
     fireflies.points.geometry.attributes.position.needsUpdate = true;
   }
 
-  return { terrain, water, grass, trees, rocks, flowers, whale, fireflies, update };
+  return { terrain, water, grass, vegetation, flowers, whale, fireflies, update };
 }

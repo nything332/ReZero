@@ -7,6 +7,7 @@ import { createEnemyManager } from './enemies.js';
 import { createFX } from './fx.js';
 import { createAudio } from './audio.js';
 import { createUI } from './ui.js';
+import { loadAssets } from './assets.js';
 import { terrainHeight, clamp, damp } from './utils.js';
 
 // ------------------------------------------------------------------
@@ -19,26 +20,25 @@ const { scene, camera, renderer } = sceneApi;
 const fx = createFX();
 fx.attach(scene);
 
-const world = createWorld(scene);
 const audio = createAudio();
 const ui = createUI();
 
-const player = createPlayer(scene, fx, audio);
-player.respawn(new THREE.Vector3(0, 0, 0));
+// Remplis après le chargement des modèles (voir boot)
+let world = null;
+let player = null;
+let enemies = null;
 
-const enemies = createEnemyManager(scene, fx, audio);
-enemies.setPlayer(player);
-enemies.setOnKill((e) => {
+function onEnemyKilled(e) {
   ui.setStats({ kills: enemies.kills });
   if (e.isBoss) {
     ui.hideBoss();
     bossShown = false;
-    ui.banner('LAPIN GÉANT VAINCU', 'TU TES SOUVENU DE CETTE MORT…', 3200);
+    ui.banner('GRAND MABEAST VAINCU', 'TU TES SOUVENU DE CETTE MORT…', 3200);
     fx.particles(new THREE.Vector3(e.group.position.x, e.group.position.y + 3, e.group.position.z), {
       count: 70, color: [0xffd166, 0xffffff, 0xb79bff], speed: 8, up: 5, life: 1.6, size: 1.2, gravity: 3,
     });
   }
-});
+}
 
 // ------------------------------------------------------------------
 // État du jeu
@@ -524,7 +524,7 @@ function loop() {
     if (boss && !boss.dead) {
       if (!bossShown) {
         bossShown = true;
-        ui.showBoss('LAPIN GÉANT');
+        ui.showBoss('GRAND MABEAST');
         audio.bossRoar();
       }
       ui.setBossHP(boss.hp / boss.maxHp);
@@ -581,14 +581,31 @@ function startDeath() {
 }
 
 // ------------------------------------------------------------------
-// Démarrage
+// Démarrage : chargement des modèles 3D réels puis boucle
 // ------------------------------------------------------------------
-renderer.setAnimationLoop(loop);
+async function boot() {
+  ui.setLoading('Chargement des modèles 3D… 0%');
+  const assets = await loadAssets('/models/', (p) => {
+    ui.setLoading(`Chargement des modèles 3D… ${Math.round(p * 100)}%`);
+  });
+
+  world = createWorld(scene, assets);
+  player = createPlayer(scene, fx, audio, assets);
+  player.respawn(new THREE.Vector3(0, 0, 0));
+  enemies = createEnemyManager(scene, fx, audio, assets);
+  enemies.setPlayer(player);
+  enemies.setOnKill(onEnemyKilled);
+
+  renderer.setAnimationLoop(loop);
+  console.log('[Re:ZERO] Modèles 3D chargés — bonne chance, Subaru.');
+}
+
+boot().catch((err) => {
+  console.error('[Re:ZERO] Échec du chargement :', err);
+  ui.setLoading('Erreur de chargement des modèles… recharge la page.');
+});
 
 // PWA : service worker (uniquement sur build de production)
 if (import.meta.env.PROD && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
-
-// petite vérification de santé du monde
-console.log('[Re:ZERO] Monde chargé — bonne chance, Subaru.');
