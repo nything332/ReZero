@@ -3,7 +3,23 @@
 **Fan-jeu d'action 3D jouable dans le navigateur**, inspiré de *Re:Zero kara Hajimeru Isekai Seikatsu*.
 Tout est généré procéduralement : modèles, terrain, animations, ciel, sons et musique — aucun asset externe.
 
-## 🎮 Jouer
+## 📱 Jouer sur téléphone
+
+**Option 1 — APK Android (téléchargeable)**
+1. Va dans les **[Releases du dépôt](https://github.com/nything332/ReZero/releases/tag/apk-latest)**
+2. Télécharge `ReZero-ReturnByDeath.apk`
+3. Ouvre-le sur ton téléphone → autorise les **sources inconnues** si demandé → installe 🎮
+
+L'APK est compilé automatiquement par GitHub Actions (workflow `Build APK Android`).
+
+**Option 2 — PWA (sans installation)**
+1. Ouvre l'URL du jeu dans Chrome (Android) ou Safari (iPhone)
+2. Menu → **« Ajouter à l'écran d'accueil »** → il se lance en plein écran, icône incluse
+
+**Commandes tactiles** : joystick virtuel à gauche (bouger, vitesse variable) · glisser à droite (regarder) · ⚔ attaquer (maintenir = enchaîner) · ↻ esquive · » sprint · II pause.
+La qualité graphique est réduite automatiquement sur mobile (herbe, ombres, résolution) pour garder la fluidité.
+
+## 🎮 Jouer (ordinateur)
 
 ```bash
 npm install
@@ -16,6 +32,7 @@ Puis ouvre `http://localhost:5173` (le serveur lie aussi `0.0.0.0` pour être ac
 npm run build   # build de production dans dist/
 npm run preview # sert le build de production
 node test/smoke.mjs # test de fumée headless du cœur du jeu
+npx cap add android && npx cap sync android # préparer le projet Android (local)
 ```
 
 ## 🕹️ Contrôles

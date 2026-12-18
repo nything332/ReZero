@@ -2,9 +2,18 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="description" content="Re:ZERO — Return by Death : fan-jeu d'action 3D jouable dans le navigateur." />
+  <meta name="theme-color" content="#07070d" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Re:Zero RBD" />
   <title>Re:ZERO — Return by Death | Jeu 3D</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="64x64" href="/favicon-64.png" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
@@ -32,6 +41,7 @@
         <div class="ctrl"><b>Espace</b><span>Esquive roulée (invincible)</span></div>
         <div class="ctrl"><b>Shift</b><span>Sprint</span></div>
         <div class="ctrl"><b>Échap · M</b><span>Pause · Couper le son</span></div>
+        <div class="ctrl"><b>📱 Mobile</b><span>Joystick gauche · Glisser à droite : regarder · Boutons tactiles</span></div>
       </div>
 
       <p class="story">
@@ -77,6 +87,17 @@
     <div id="toast" class="hidden"></div>
   </div>
 
+  <!-- Contrôles tactiles (mobile) -->
+  <div id="touch-ui" class="hidden">
+    <div id="stick-zone"></div>
+    <div id="look-zone"></div>
+    <div id="stick-base"><div id="stick-knob"></div></div>
+    <button id="btn-attack" class="tbtn" aria-label="Attaquer">&#9876;&#65039;</button>
+    <button id="btn-roll" class="tbtn" aria-label="Esquive">&#8635;</button>
+    <button id="btn-sprint" class="tbtn" aria-label="Sprint">&#187;</button>
+    <button id="btn-pause-t" class="tbtn" aria-label="Pause">II</button>
+  </div>
+
   <div id="vignette-hit"></div>
   <div id="floaters"></div>
 
@@ -95,7 +116,7 @@
   <!-- Pause -->
   <div id="pause-overlay" class="overlay hidden">
     <div class="pause-title">PAUSE</div>
-    <div class="pause-sub">Échap pour reprendre</div>
+    <div class="pause-sub">Échap ou toucher l'écran pour reprendre</div>
     <div class="pause-ctrl">ZQSD bouger · Clic attaquer · Espace esquive · Shift courir · M son</div>
   </div>
 

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   WATER_LEVEL, TERRAIN_SIZE, terrainHeight, pathX, distToPath,
-  fbm, noise2, sstep, rand, randInt, clamp, TAU, SUN_DIR,
+  fbm, noise2, sstep, rand, randInt, clamp, TAU, SUN_DIR, IS_MOBILE,
 } from './utils.js';
 
 // ------------------------------------------------------------------
@@ -218,7 +218,7 @@ function buildWater() {
 // Herbe instanciée (shader avec vent)
 // ------------------------------------------------------------------
 function buildGrass() {
-  const COUNT = 22000;
+  const COUNT = IS_MOBILE ? 9000 : 22000;
   const blade = new THREE.PlaneGeometry(0.13, 0.72, 1, 3);
   blade.translate(0, 0.36, 0);
 
@@ -531,7 +531,7 @@ function buildFlowers() {
   paint(geo, 0xffffff); // couleur de base blanche (l'instance colore)
 
   const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  const COUNT = 950;
+  const COUNT = IS_MOBILE ? 550 : 950;
   const mesh = new THREE.InstancedMesh(geo, mat, COUNT);
   const dummy = new THREE.Object3D();
   const col = new THREE.Color();
@@ -645,7 +645,7 @@ function buildWhale() {
 // Lucioles / poussière lumineuse
 // ------------------------------------------------------------------
 function buildFireflies() {
-  const COUNT = 420;
+  const COUNT = IS_MOBILE ? 240 : 420;
   const positions = new Float32Array(COUNT * 3);
   const phases = new Float32Array(COUNT);
   const sizes = new Float32Array(COUNT);

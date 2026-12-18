@@ -5,7 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { SUN_DIR } from './utils.js';
+import { SUN_DIR, IS_MOBILE } from './utils.js';
 
 export { SUN_DIR };
 export const FOG_COLOR = new THREE.Color(0xe8b98d);
@@ -131,12 +131,13 @@ const GradeShader = {
 };
 
 export function createScene(container) {
+  const maxPixelRatio = () => Math.min(window.devicePixelRatio || 1, IS_MOBILE ? 1.5 : 2);
   const renderer = new THREE.WebGLRenderer({
     antialias: false,
     powerPreference: 'high-performance',
     stencil: false,
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(maxPixelRatio());
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -154,7 +155,8 @@ export function createScene(container) {
   const sun = new THREE.DirectionalLight(0xffd2a1, 3.0);
   sun.position.copy(SUN_DIR).multiplyScalar(160);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  const shadowRes = IS_MOBILE ? 1024 : 2048;
+  sun.shadow.mapSize.set(shadowRes, shadowRes);
   sun.shadow.camera.near = 1;
   sun.shadow.camera.far = 420;
   const S = 95;
@@ -193,7 +195,7 @@ export function createScene(container) {
   const size = renderer.getDrawingBufferSize(new THREE.Vector2());
   const rt = new THREE.WebGLRenderTarget(size.x, size.y, {
     type: THREE.HalfFloatType,
-    samples: 4, // MSAA WebGL2
+    samples: IS_MOBILE ? 2 : 4, // MSAA WebGL2
   });
   const composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
@@ -213,7 +215,7 @@ export function createScene(container) {
     const h = window.innerHeight;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(maxPixelRatio());
     renderer.setSize(w, h);
     composer.setSize(w, h);
     bloom.setSize(w, h);

@@ -1,0 +1,65 @@
+name: Build APK Android
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['apk-v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Construire les assets web
+        run: npm run build
+
+      - name: Ajouter la plateforme Android
+        run: npx cap add android
+
+      - name: Synchroniser les assets
+        run: npx cap sync android
+
+      - name: Compiler l'APK installable
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Récupérer l'APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk ReZero-ReturnByDeath.apk
+
+      - name: Publier l'APK en Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-latest
+          name: APK — Re:ZERO Return by Death
+          files: ReZero-ReturnByDeath.apk
+          body: |
+            APK Android généré par GitHub Actions (Capacitor + Gradle).
+
+            **Installation :**
+            1. Télécharge `ReZero-ReturnByDeath.apk` sur ton téléphone
+            2. Ouvre le fichier → autorise les **sources inconnues** si demandé
+            3. Installe et lance le jeu 🎮
+
+            Version web jouable directement dans le navigateur sur le README du dépôt.

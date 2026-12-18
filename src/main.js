@@ -53,7 +53,7 @@ let firstFrame = true;
 let lastAttackTime = -10;
 
 const keys = { f: false, b: false, l: false, r: false, sprint: false };
-const input = { f: false, b: false, l: false, r: false, sprint: false };
+const input = { f: false, b: false, l: false, r: false, sprint: false, ax: 0, ay: 0 };
 
 let camYaw = 0.75;
 let camPitch = 0.3;
@@ -75,6 +75,19 @@ const KEYMAP = {
   ShiftLeft: 'sprint', ShiftRight: 'sprint',
 };
 
+function togglePause() {
+  if (gameState === 'playing') {
+    gameState = 'paused';
+    ui.showPause();
+    releaseKeys();
+    resetTouch();
+  } else if (gameState === 'paused') {
+    gameState = 'playing';
+    ui.hidePause();
+    audio.resume();
+  }
+}
+
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
 
@@ -86,15 +99,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && gameState === 'playing') {
     player.startRoll(camYaw);
   } else if (e.code === 'Escape') {
-    if (gameState === 'playing') {
-      gameState = 'paused';
-      ui.showPause();
-      releaseKeys();
-    } else if (gameState === 'paused') {
-      gameState = 'playing';
-      ui.hidePause();
-      audio.resume();
-    }
+    togglePause();
   } else if (e.code === 'KeyM') {
     const muted = audio.toggleMute();
     ui.toastMsg(muted ? 'SON COUPÉ' : 'SON ACTIVÉ', 1200);
@@ -168,6 +173,168 @@ function tryAttack() {
   if (player.startAttack()) {
     lastAttackTime = clock.elapsedTime;
   }
+}
+
+// ------------------------------------------------------------------
+// Contrôles tactiles (mobile)
+// ------------------------------------------------------------------
+const touchUI = document.getElementById('touch-ui');
+const isTouchUI =
+  (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) ||
+  (('ontouchstart' in window) && window.innerWidth < 1100);
+
+let touchAX = 0;   // joystick : -1 gauche … +1 droite
+let touchAY = 0;   // joystick : -1 arrière … +1 avant
+let touchSprint = false;
+let stickId = null;
+let lookId = null;
+let stickOx = 0, stickOy = 0;
+let lookX = 0, lookY = 0;
+let attackHoldTimer = null;
+let touchUIVisible = false;
+
+const stickZone = document.getElementById('stick-zone');
+const lookZone = document.getElementById('look-zone');
+const stickBase = document.getElementById('stick-base');
+const stickKnob = document.getElementById('stick-knob');
+const STICK_R = 58;
+
+function resetTouch() {
+  stickId = null;
+  lookId = null;
+  touchAX = 0;
+  touchAY = 0;
+  stickBase.style.display = 'none';
+  if (attackHoldTimer) { clearInterval(attackHoldTimer); attackHoldTimer = null; }
+}
+
+function findTouch(list, id) {
+  for (let i = 0; i < list.length; i++) if (list[i].identifier === id) return list[i];
+  return null;
+}
+
+if (isTouchUI) {
+  stickZone.addEventListener('touchstart', (e) => {
+    if (gameState !== 'playing') return;
+    e.preventDefault();
+    audio.resume();
+    if (stickId !== null) return;
+    const t = e.changedTouches[0];
+    stickId = t.identifier;
+    stickOx = t.clientX;
+    stickOy = t.clientY;
+    stickBase.style.display = 'block';
+    stickBase.style.left = `${stickOx}px`;
+    stickBase.style.top = `${stickOy}px`;
+    stickKnob.style.left = '65px';
+    stickKnob.style.top = '65px';
+  }, { passive: false });
+
+  lookZone.addEventListener('touchstart', (e) => {
+    if (gameState !== 'playing') return;
+    e.preventDefault();
+    audio.resume();
+    if (lookId !== null) return;
+    const t = e.changedTouches[0];
+    lookId = t.identifier;
+    lookX = t.clientX;
+    lookY = t.clientY;
+  }, { passive: false });
+
+  window.addEventListener('touchmove', (e) => {
+    if (gameState !== 'playing') return;
+    const touches = e.changedTouches;
+    for (let i = 0; i < touches.length; i++) {
+      const t = touches[i];
+      if (t.identifier === stickId) {
+        let dx = t.clientX - stickOx;
+        let dy = t.clientY - stickOy;
+        const len = Math.hypot(dx, dy);
+        if (len > STICK_R) { dx = (dx / len) * STICK_R; dy = (dy / len) * STICK_R; }
+        const base = stickBase.offsetWidth / 2 || 65;
+        stickKnob.style.left = `${base + dx}px`;
+        stickKnob.style.top = `${base + dy}px`;
+        touchAX = dx / STICK_R;
+        touchAY = -dy / STICK_R;
+        if (Math.hypot(touchAX, touchAY) < 0.2) { touchAX = 0; touchAY = 0; }
+      } else if (t.identifier === lookId) {
+        const dx = t.clientX - lookX;
+        const dy = t.clientY - lookY;
+        lookX = t.clientX;
+        lookY = t.clientY;
+        camYaw -= dx * 0.0048;
+        camPitch = clamp(camPitch + dy * 0.0034, -0.18, 1.2);
+      }
+    }
+    if (stickId !== null || lookId !== null) e.preventDefault();
+  }, { passive: false });
+
+  const endTouches = (e) => {
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      if (t.identifier === stickId) {
+        stickId = null;
+        touchAX = 0;
+        touchAY = 0;
+        stickBase.style.display = 'none';
+      }
+      if (t.identifier === lookId) lookId = null;
+    }
+  };
+  window.addEventListener('touchend', endTouches);
+  window.addEventListener('touchcancel', endTouches);
+
+  // ---- Boutons ----
+  const btnAttack = document.getElementById('btn-attack');
+  const btnRoll = document.getElementById('btn-roll');
+  const btnSprint = document.getElementById('btn-sprint');
+  const btnPauseT = document.getElementById('btn-pause-t');
+
+  btnAttack.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (gameState !== 'playing') return;
+    audio.resume();
+    tryAttack();
+    if (attackHoldTimer) clearInterval(attackHoldTimer);
+    attackHoldTimer = setInterval(() => {
+      if (gameState === 'playing') tryAttack();
+      else { clearInterval(attackHoldTimer); attackHoldTimer = null; }
+    }, 340);
+  }, { passive: false });
+  const stopAttackHold = (e) => {
+    e.preventDefault();
+    if (attackHoldTimer) { clearInterval(attackHoldTimer); attackHoldTimer = null; }
+  };
+  btnAttack.addEventListener('touchend', stopAttackHold, { passive: false });
+  btnAttack.addEventListener('touchcancel', stopAttackHold, { passive: false });
+
+  btnRoll.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (gameState !== 'playing') return;
+    audio.resume();
+    player.startRoll(camYaw);
+  }, { passive: false });
+
+  btnSprint.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (gameState !== 'playing') return;
+    touchSprint = !touchSprint;
+    btnSprint.classList.toggle('active', touchSprint);
+  }, { passive: false });
+
+  btnPauseT.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    togglePause();
+  }, { passive: false });
+
+  // taper sur l'écran de pause pour reprendre
+  document.getElementById('pause-overlay').addEventListener('click', () => {
+    if (gameState === 'paused') togglePause();
+  });
 }
 
 // ------------------------------------------------------------------
@@ -266,9 +433,21 @@ function loop() {
     // copie de l'input (seulement en jeu)
     if (gameState === 'playing') {
       input.f = keys.f; input.b = keys.b; input.l = keys.l;
-      input.r = keys.r; input.sprint = keys.sprint;
+      input.r = keys.r; input.sprint = keys.sprint || touchSprint;
+      input.ax = touchAX; input.ay = touchAY;
     } else {
       input.f = input.b = input.l = input.r = input.sprint = false;
+      input.ax = 0; input.ay = 0;
+    }
+
+    // afficher / masquer les commandes tactiles
+    if (isTouchUI) {
+      const vis = gameState === 'playing';
+      if (vis !== touchUIVisible) {
+        touchUIVisible = vis;
+        touchUI.classList.toggle('hidden', !vis);
+        if (!vis) resetTouch();
+      }
     }
 
     world.update(time, dt, player.pos);
@@ -405,6 +584,11 @@ function startDeath() {
 // Démarrage
 // ------------------------------------------------------------------
 renderer.setAnimationLoop(loop);
+
+// PWA : service worker (uniquement sur build de production)
+if (import.meta.env.PROD && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
 
 // petite vérification de santé du monde
 console.log('[Re:ZERO] Monde chargé — bonne chance, Subaru.');

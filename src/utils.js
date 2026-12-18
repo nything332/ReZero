@@ -6,6 +6,10 @@ export const TAU = Math.PI * 2;
 /** Direction du soleil (du sol vers le soleil) — heure dorée. */
 export const SUN_DIR = new THREE.Vector3(0.55, 0.34, -0.72).normalize();
 
+/** True sur appareil tactile (qualité réduite pour la fluidité). */
+export const IS_MOBILE =
+  typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+
 export const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 export const lerp = (a, b, t) => a + (b - a) * t;
 export const rand = (a = 1, b) => (b === undefined ? Math.random() * a : a + Math.random() * (b - a));
