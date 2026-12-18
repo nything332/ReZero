@@ -406,13 +406,19 @@ export function createPlayer(scene, fx, audio) {
     if (input.b) wish.sub(fwd);
     if (input.r) wish.add(right);
     if (input.l) wish.sub(right);
-    const hasWish = wish.lengthSq() > 0.0001;
-    if (hasWish) wish.normalize();
+    // joystick analogique (mobile) : ax = droite, ay = avant
+    if (input.ax) wish.addScaledVector(right, input.ax);
+    if (input.ay) wish.addScaledVector(fwd, input.ay);
+    const wishLen = wish.length();
+    const hasWish = wishLen > 0.0001;
+    if (hasWish) wish.divideScalar(wishLen);
+    // vitesse proportionnelle à l'enfoncement du joystick
+    const analogScale = (input.ax || input.ay) ? Math.min(1, wishLen) : 1;
 
     const canControl = s.mode !== 'dead' && s.mode !== 'roll' && !(s.mode === 'attack' && s.attackT < 0.3);
     let targetSpeed = 0;
     if (canControl && hasWish) {
-      targetSpeed = input.sprint ? SPRINT_SPEED : WALK_SPEED;
+      targetSpeed = (input.sprint ? SPRINT_SPEED : WALK_SPEED) * analogScale;
       if (s.mode === 'attack') targetSpeed *= 0.3;
       if (s.mode === 'hurt') targetSpeed *= 0.25;
     }

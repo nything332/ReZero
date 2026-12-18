@@ -1,0 +1,13 @@
+{
+  "appId": "fr.rezero.returnbydeath",
+  "appName": "Re:ZERO RBD",
+  "webDir": "dist",
+  "backgroundColor": "#07070d",
+  "android": {
+    "backgroundColor": "#07070d",
+    "allowMixedContent": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}
